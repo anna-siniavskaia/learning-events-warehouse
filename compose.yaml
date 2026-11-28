@@ -48,6 +48,8 @@ services:
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:?set MYSQL_PASSWORD in .env}
       MYSQL_DATABASE: learning
       POSTGRES_DSN: postgresql://pipeline:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/learning
+      MAX_INGESTION_LAG: ${MAX_INGESTION_LAG:-0}
+      MAX_MART_LAG: ${MAX_MART_LAG:-0}
     volumes:
       - ./data:/app/data
 

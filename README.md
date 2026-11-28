@@ -21,8 +21,9 @@ The loader advances a PostgreSQL watermark using the MySQL `source_id`, not the 
 - [x] Build dimensional tables, daily and level views, and mart quality checks.
 - [x] Verify fresh builds, replays, and late events end to end.
 - [x] Verify failure rollback and recovery on a disposable invalid event.
-- [x] Publish the reviewed first complete version in a private GitHub repository.
+- [x] Publish the reviewed first complete version on GitHub.
 - [x] Confirm the hosted GitHub Actions run from empty database volumes.
+- [x] Add configurable ingestion and mart freshness SLOs to the health snapshot.
 
 Generate 100 local events:
 
@@ -62,12 +63,19 @@ Emit a JSON health snapshot suitable for a scheduler or monitoring check:
 docker compose run --rm runner python src/health_report.py
 ```
 
-The report includes source, raw, and fact counts; both watermarks; and ingestion and mart lag. It exits non-zero when those states diverge.
+The default freshness SLO requires zero pending source IDs in both incremental stages. Allow a bounded catch-up window when needed:
+
+```bash
+MAX_INGESTION_LAG=5 MAX_MART_LAG=5 \
+  docker compose run --rm runner python src/health_report.py
+```
+
+The report includes layer counts, maximum source IDs, both watermarks, configured lag limits, measured lag, and an `issues` list. It exits non-zero when a structural invariant fails or either lag exceeds its configured SLO.
 
 The MySQL `datetime(6)` values represent UTC without an offset. The loader converts timestamp strings to UTC before insertion. The warehouse transaction locks its watermark row, inserts or verifies each source row, then advances the watermark. A conflicting event aborts the transaction. This prevents a successful watermark update for a failed batch.
 
-See [architecture and recovery](docs/architecture.md), [metric definitions](docs/metrics.md), [reproducible sample results](docs/sample-results.md), [integration verification](docs/verification.md), and the [private release checklist](docs/release-checklist.md) for the data flow, retry behavior, observed checks, and remaining publication gates.
+See [architecture and recovery](docs/architecture.md), [metric definitions](docs/metrics.md), [reproducible sample results](docs/sample-results.md), [integration verification](docs/verification.md), and the [release checklist](docs/release-checklist.md) for the data flow, retry behavior, observed checks, and remaining publication gates.
 
 ## Automated verification
 
-The [GitHub Actions workflow](.github/workflows/verify.yml) runs on pushes and pull requests. It builds empty databases, checks an identical replay, loads ten late events, asserts every daily and CEFR-level metric before and after that batch, tests rollback, and executes the sample queries. The private repository was created on 23 November 2026, and the complete hosted workflow passed on 24 November.
+The [GitHub Actions workflow](.github/workflows/verify.yml) runs on pushes and pull requests. It builds empty databases, checks an identical replay, loads ten late events, validates the health snapshot, asserts every daily and CEFR-level metric before and after that batch, tests rollback, and executes the sample queries. The repository's complete hosted workflow passed on 24 November 2026.

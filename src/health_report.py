@@ -6,7 +6,16 @@ import json
 import os
 
 
-def collect_health(mysql_connection, pg_connection) -> dict[str, int | str | bool]:
+def collect_health(
+    mysql_connection,
+    pg_connection,
+    *,
+    max_ingestion_lag: int = 0,
+    max_mart_lag: int = 0,
+) -> dict[str, object]:
+    if max_ingestion_lag < 0 or max_mart_lag < 0:
+        raise ValueError("lag limits must be non-negative")
+
     with mysql_connection.cursor() as cursor:
         cursor.execute("SELECT count(*), coalesce(max(source_id), 0) FROM learning_events")
         source_count, source_max_id = cursor.fetchone()
@@ -38,14 +47,32 @@ def collect_health(mysql_connection, pg_connection) -> dict[str, int | str | boo
     fact_max_id = int(fact_max_id)
     ingestion_watermark = int(ingestion_state[0])
     mart_watermark = int(mart_state[0])
-    healthy = (
-        source_count == raw_count == fact_count
-        and source_max_id == raw_max_id == fact_max_id
-        and source_max_id == ingestion_watermark == mart_watermark
-    )
+    ingestion_lag = source_max_id - ingestion_watermark
+    mart_lag = raw_max_id - mart_watermark
+
+    issues: list[str] = []
+    if source_count < raw_count or raw_count < fact_count:
+        issues.append("event counts are not monotonic across pipeline layers")
+    if source_max_id < raw_max_id or raw_max_id < fact_max_id:
+        issues.append("maximum source IDs are not monotonic across pipeline layers")
+    if ingestion_watermark != raw_max_id:
+        issues.append("ingestion watermark does not match the raw maximum source ID")
+    if mart_watermark != fact_max_id:
+        issues.append("mart watermark does not match the fact maximum source ID")
+    if source_count - raw_count != ingestion_lag:
+        issues.append("source-to-raw count gap does not match ingestion lag")
+    if raw_count - fact_count != mart_lag:
+        issues.append("raw-to-fact count gap does not match mart lag")
+    if ingestion_lag > max_ingestion_lag:
+        issues.append("ingestion lag exceeds its SLO")
+    if mart_lag > max_mart_lag:
+        issues.append("mart lag exceeds its SLO")
+
+    healthy = not issues
     return {
         "status": "healthy" if healthy else "degraded",
         "healthy": healthy,
+        "issues": issues,
         "source_events": source_count,
         "raw_events": raw_count,
         "fact_events": fact_count,
@@ -54,8 +81,10 @@ def collect_health(mysql_connection, pg_connection) -> dict[str, int | str | boo
         "fact_max_id": fact_max_id,
         "ingestion_watermark": ingestion_watermark,
         "mart_watermark": mart_watermark,
-        "ingestion_lag": source_max_id - ingestion_watermark,
-        "mart_lag": raw_max_id - mart_watermark,
+        "ingestion_lag": ingestion_lag,
+        "mart_lag": mart_lag,
+        "max_ingestion_lag": max_ingestion_lag,
+        "max_mart_lag": max_mart_lag,
     }
 
 
@@ -72,7 +101,12 @@ def main() -> None:
     )
     pg_connection = psycopg.connect(os.environ["POSTGRES_DSN"])
     try:
-        report = collect_health(mysql_connection, pg_connection)
+        report = collect_health(
+            mysql_connection,
+            pg_connection,
+            max_ingestion_lag=int(os.getenv("MAX_INGESTION_LAG", "0")),
+            max_mart_lag=int(os.getenv("MAX_MART_LAG", "0")),
+        )
     finally:
         mysql_connection.close()
         pg_connection.close()

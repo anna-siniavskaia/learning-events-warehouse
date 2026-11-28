@@ -52,7 +52,8 @@ jobs:
             python src/sync_warehouse.py --batch-size 4 &&
             python src/build_mart.py --batch-size 4 &&
             python src/check_pipeline.py &&
-            python src/check_mart.py'
+            python src/check_mart.py &&
+            python src/health_report.py'
           docker compose run --rm runner python -m src.assert_demo --expected-events 110 --expected-late 10 --expected-first-seen-corrections 1
 
       - name: Verify rollback and sample queries

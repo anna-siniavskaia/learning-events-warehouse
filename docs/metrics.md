@@ -15,4 +15,10 @@ All dates are derived from `occurred_at` in UTC. A late event contributes to the
 
 The operational load-delay query measures `loaded_at - recorded_at` in minutes. Synthetic source timestamps are historical, so its absolute values are not a production latency benchmark. The query demonstrates where this operational measure belongs; it does not establish a service-level objective.
 
+## Pipeline health SLOs
+
+`src/health_report.py` measures ingestion lag as `source_max_id - ingestion_watermark` and mart lag as `raw_max_id - mart_watermark`. The default limit for each is zero. `MAX_INGESTION_LAG` and `MAX_MART_LAG` can allow a bounded number of pending source IDs.
+
+A snapshot remains healthy within those limits only when counts and maximum IDs are monotonic across source, raw, and fact layers, each watermark matches its materialized layer, and count gaps agree with the reported lag. The JSON `issues` array identifies every failed invariant or SLO.
+
 The input is generated fiction. These metrics verify pipeline behavior and illustrate a semantic model; they do not describe actual language learners.
