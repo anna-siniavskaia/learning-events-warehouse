@@ -49,7 +49,9 @@ jobs:
           docker compose run --rm runner sh -c '
             python src/generate_events.py --seed 43 --count 10 --output data/late-events.jsonl &&
             python src/load_source.py data/late-events.jsonl &&
+            MAX_INGESTION_LAG=10 python src/health_report.py &&
             python src/sync_warehouse.py --batch-size 4 &&
+            MAX_MART_LAG=10 python src/health_report.py &&
             python src/build_mart.py --batch-size 4 &&
             python src/check_pipeline.py &&
             python src/check_mart.py &&

@@ -16,15 +16,7 @@ def collect_health(
     if max_ingestion_lag < 0 or max_mart_lag < 0:
         raise ValueError("lag limits must be non-negative")
 
-    with mysql_connection.cursor() as cursor:
-        cursor.execute("SELECT count(*), coalesce(max(source_id), 0) FROM learning_events")
-        source_count, source_max_id = cursor.fetchone()
-
     with pg_connection.cursor() as cursor:
-        cursor.execute("SELECT count(*), coalesce(max(source_id), 0) FROM raw.learning_events")
-        raw_count, raw_max_id = cursor.fetchone()
-        cursor.execute("SELECT count(*), coalesce(max(source_id), 0) FROM mart.fct_learning_event")
-        fact_count, fact_max_id = cursor.fetchone()
         cursor.execute(
             "SELECT last_source_id FROM etl.watermarks WHERE pipeline_name = %s",
             ("learning_events",),
@@ -36,19 +28,27 @@ def collect_health(
         )
         mart_state = cursor.fetchone()
 
-    if ingestion_state is None or mart_state is None:
-        raise RuntimeError("pipeline or mart watermark is missing")
+        if ingestion_state is None or mart_state is None:
+            raise RuntimeError("pipeline or mart watermark is missing")
+        ingestion_watermark = int(ingestion_state[0])
+        mart_watermark = int(mart_state[0])
 
-    source_count = int(source_count)
-    source_max_id = int(source_max_id)
-    raw_count = int(raw_count)
-    raw_max_id = int(raw_max_id)
-    fact_count = int(fact_count)
-    fact_max_id = int(fact_max_id)
-    ingestion_watermark = int(ingestion_state[0])
-    mart_watermark = int(mart_state[0])
-    ingestion_lag = source_max_id - ingestion_watermark
-    mart_lag = raw_max_id - mart_watermark
+        cursor.execute(
+            "SELECT count(*), coalesce(max(source_id), 0), "
+            "count(CASE WHEN source_id > %s THEN 1 END) FROM raw.learning_events",
+            (mart_watermark,),
+        )
+        raw_count, raw_max_id, mart_lag = map(int, cursor.fetchone())
+        cursor.execute("SELECT count(*), coalesce(max(source_id), 0) FROM mart.fct_learning_event")
+        fact_count, fact_max_id = map(int, cursor.fetchone())
+
+    with mysql_connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT count(*), coalesce(max(source_id), 0), "
+            "count(CASE WHEN source_id > %s THEN 1 END) FROM learning_events",
+            (ingestion_watermark,),
+        )
+        source_count, source_max_id, ingestion_lag = map(int, cursor.fetchone())
 
     issues: list[str] = []
     if source_count < raw_count or raw_count < fact_count:
@@ -101,6 +101,7 @@ def main() -> None:
     )
     pg_connection = psycopg.connect(os.environ["POSTGRES_DSN"])
     try:
+        pg_connection.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         report = collect_health(
             mysql_connection,
             pg_connection,

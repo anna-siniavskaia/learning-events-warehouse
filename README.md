@@ -63,7 +63,7 @@ Emit a JSON health snapshot suitable for a scheduler or monitoring check:
 docker compose run --rm runner python src/health_report.py
 ```
 
-The default freshness SLO requires zero pending source IDs in both incremental stages. Allow a bounded catch-up window when needed:
+The default freshness SLO requires zero pending events in both incremental stages. Allow a bounded catch-up window when needed:
 
 ```bash
 MAX_INGESTION_LAG=5 MAX_MART_LAG=5 \

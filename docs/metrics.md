@@ -17,7 +17,7 @@ The operational load-delay query measures `loaded_at - recorded_at` in minutes. 
 
 ## Pipeline health SLOs
 
-`src/health_report.py` measures ingestion lag as `source_max_id - ingestion_watermark` and mart lag as `raw_max_id - mart_watermark`. The default limit for each is zero. `MAX_INGESTION_LAG` and `MAX_MART_LAG` can allow a bounded number of pending source IDs.
+`src/health_report.py` counts source events above the ingestion watermark and raw events above the mart watermark. Gaps in allocated source IDs do not count as pending events. The default limit for each stage is zero. Set `MAX_INGESTION_LAG` and `MAX_MART_LAG` to allow a bounded number of pending events.
 
 A snapshot remains healthy within those limits only when counts and maximum IDs are monotonic across source, raw, and fact layers, each watermark matches its materialized layer, and count gaps agree with the reported lag. The JSON `issues` array identifies every failed invariant or SLO.
 

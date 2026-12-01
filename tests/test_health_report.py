@@ -15,8 +15,8 @@ class HealthReportTests(unittest.TestCase):
 
     def test_healthy_snapshot_has_zero_lag(self):
         mysql, postgres = self.connections(
-            (110, Decimal("110")),
-            [(110, 110), (110, 110), (110,), (110,)],
+            (110, Decimal("110"), 0),
+            [(110,), (110,), (110, 110, 0), (110, 110)],
         )
         report = collect_health(mysql, postgres)
         self.assertEqual(report["status"], "healthy")
@@ -27,8 +27,8 @@ class HealthReportTests(unittest.TestCase):
 
     def test_pending_rows_exceed_zero_lag_slo(self):
         mysql, postgres = self.connections(
-            (110, 110),
-            [(105, 105), (100, 100), (105,), (100,)],
+            (110, 110, 5),
+            [(105,), (100,), (105, 105, 5), (100, 100)],
         )
         report = collect_health(mysql, postgres)
         self.assertEqual(report["status"], "degraded")
@@ -38,10 +38,10 @@ class HealthReportTests(unittest.TestCase):
         self.assertIn("ingestion lag exceeds its SLO", report["issues"])
         self.assertIn("mart lag exceeds its SLO", report["issues"])
 
-    def test_pending_rows_are_healthy_within_configured_slo(self):
+    def test_sparse_ids_are_healthy_within_configured_slo(self):
         mysql, postgres = self.connections(
-            (110, 110),
-            [(105, 105), (100, 100), (105,), (100,)],
+            (110, 310, 5),
+            [(205,), (100,), (105, 205, 5), (100, 100)],
         )
         report = collect_health(
             mysql,
@@ -56,8 +56,8 @@ class HealthReportTests(unittest.TestCase):
 
     def test_inconsistent_count_gap_is_degraded_within_slo(self):
         mysql, postgres = self.connections(
-            (110, 110),
-            [(104, 105), (100, 100), (105,), (100,)],
+            (110, 110, 5),
+            [(105,), (100,), (104, 105, 4), (100, 100)],
         )
         report = collect_health(
             mysql,
@@ -72,14 +72,14 @@ class HealthReportTests(unittest.TestCase):
         )
 
     def test_negative_lag_limit_is_rejected(self):
-        mysql, postgres = self.connections((0, 0), [])
+        mysql, postgres = self.connections((0, 0, 0), [])
         with self.assertRaisesRegex(ValueError, "non-negative"):
             collect_health(mysql, postgres, max_ingestion_lag=-1)
 
     def test_missing_watermark_fails_explicitly(self):
         mysql, postgres = self.connections(
-            (0, 0),
-            [(0, 0), (0, 0), None, (0,)],
+            (0, 0, 0),
+            [None, (0,)],
         )
         with self.assertRaisesRegex(RuntimeError, "watermark is missing"):
             collect_health(mysql, postgres)
