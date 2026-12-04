@@ -49,14 +49,39 @@ jobs:
           docker compose run --rm runner sh -c '
             python src/generate_events.py --seed 43 --count 10 --output data/late-events.jsonl &&
             python src/load_source.py data/late-events.jsonl &&
-            MAX_INGESTION_LAG=10 python src/health_report.py &&
+            MAX_INGESTION_LAG=10 python src/health_report.py > data/health-before-ingestion.json &&
             python src/sync_warehouse.py --batch-size 4 &&
-            MAX_MART_LAG=10 python src/health_report.py &&
+            MAX_MART_LAG=10 python src/health_report.py > data/health-before-mart.json &&
             python src/build_mart.py --batch-size 4 &&
             python src/check_pipeline.py &&
             python src/check_mart.py &&
-            python src/health_report.py'
+            python src/health_report.py > data/health-caught-up.json'
           docker compose run --rm runner python -m src.assert_demo --expected-events 110 --expected-late 10 --expected-first-seen-corrections 1
+
+      - name: Verify the observed lag at each stage
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          expected = {"before-ingestion": (10, 0), "before-mart": (0, 10), "caught-up": (0, 0)}
+          for stage, lag in expected.items():
+              report = json.loads(Path(f"data/health-{stage}.json").read_text())
+              observed = (report["ingestion_lag"], report["mart_lag"])
+              if observed != lag or report["issues"]:
+                  raise SystemExit(f"{stage}: expected healthy lag {lag}, got {report}")
+              print(f"{stage}: ingestion={observed[0]}, mart={observed[1]}")
+          PY
+
+      - name: Upload pipeline health snapshots
+        uses: actions/upload-artifact@v7
+        with:
+          name: learning-pipeline-health
+          path: |
+            data/health-before-ingestion.json
+            data/health-before-mart.json
+            data/health-caught-up.json
+          if-no-files-found: error
 
       - name: Verify rollback and sample queries
         run: |
