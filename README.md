@@ -78,4 +78,4 @@ See [architecture and recovery](docs/architecture.md), [metric definitions](docs
 
 ## Automated verification
 
-The [GitHub Actions workflow](.github/workflows/verify.yml) runs on pushes and pull requests. It builds empty databases, checks an identical replay, loads ten late events, validates the health snapshot, asserts every daily and CEFR-level metric before and after that batch, tests rollback, and executes the sample queries. The repository's complete hosted workflow passed on 24 November 2026.
+The [GitHub Actions workflow](.github/workflows/verify.yml) runs on pushes and pull requests. It builds empty databases, checks an identical replay, loads ten late events, validates the health snapshot, asserts every daily and CEFR-level metric before and after that batch, tests rollback, and executes the sample queries. The [CI health snapshots](docs/verification.md#ci-pipeline-health-snapshots) show how the ten late events move through ingestion and mart processing.

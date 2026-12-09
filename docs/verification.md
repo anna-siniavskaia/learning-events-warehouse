@@ -10,6 +10,20 @@ The following was run locally with MySQL 8.0, PostgreSQL 16, and the Dockerized 
 
 At this stage, the ingestion path and replay were verified on the fixture. The dimensional mart and expanded quality checks were added and verified in the later runs below.
 
+## CI pipeline health snapshots
+
+Open a successful [pipeline verification run](https://github.com/anna-siniavskaia/learning-events-warehouse/actions/workflows/verify.yml) and download `learning-pipeline-health` from its Artifacts section. The archive contains three JSON reports from the same ten-event late batch.
+
+| Report | Pending ingestion | Pending mart |
+| --- | ---: | ---: |
+| `health-before-ingestion.json` | 10 | 0 |
+| `health-before-mart.json` | 0 | 10 |
+| `health-caught-up.json` | 0 | 0 |
+
+The workflow allows a backlog of ten events at the stage under test and expects an empty `issues` list in each report. The final check uses the default zero limits. Each report also records the layer counts, watermarks, and configured limits.
+
+To get a snapshot from your own running demo, run `docker compose run --rm -T runner python src/health_report.py`. Use `ingestion_lag` to see how many MySQL events are waiting to enter PostgreSQL and `mart_lag` to see how many raw events are waiting for the fact table. If the command exits nonzero, read `issues` to see which limit or consistency check failed.
+
 ## Dimensional mart verification, 18 November 2026
 
 After adding the mart tables and seven-day fixture, fresh Docker volumes produced **100** raw rows and **100** fact rows. The mart check compared fact attributes with raw events, learner first-seen dates, daily event totals, and the mart watermark. The first run passed all **9** then-existing unit tests. A replay built **0** new facts.
