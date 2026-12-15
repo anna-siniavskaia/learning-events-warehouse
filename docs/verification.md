@@ -24,6 +24,28 @@ The workflow allows a backlog of ten events at the stage under test and expects 
 
 To get a snapshot from your own running demo, run `docker compose run --rm -T runner python src/health_report.py`. Use `ingestion_lag` to see how many MySQL events are waiting to enter PostgreSQL and `mart_lag` to see how many raw events are waiting for the fact table. If the command exits nonzero, read `issues` to see which limit or consistency check failed.
 
+### Diagnose a degraded health snapshot
+
+Run the check after the current load or refresh finishes. The report reads both MySQL and PostgreSQL, so their snapshots can reflect different points in an active run.
+
+| What the report shows | What to check next |
+| --- | --- |
+| `ingestion lag exceeds its SLO` | Compare `ingestion_lag` with `max_ingestion_lag`. Run the incremental MySQL → PostgreSQL sync, then inspect the new snapshot. |
+| `mart lag exceeds its SLO` | Compare `mart_lag` with `max_mart_lag`. Refresh the mart after the sync has caught up. |
+| A count-gap or watermark mismatch | Run the reconciliation checks for the affected layer. Changing the lag limits cannot clear these checks. Inspect the failed batch before changing any watermark by hand. |
+
+Lag counts rows beyond a watermark. For example, a watermark of 205 and a maximum source ID of 310 can represent five pending rows when the source ID sequence has gaps.
+
+To catch up a healthy but backlogged local lab, run the two incremental stages in order:
+
+```bash
+docker compose run --rm -T runner python src/sync_warehouse.py
+docker compose run --rm -T runner python src/build_mart.py
+docker compose run --rm -T runner python src/health_report.py
+```
+
+For a mismatch that persists after processing finishes, `src/check_pipeline.py` reconciles MySQL with raw PostgreSQL, and `src/check_mart.py` reconciles raw events with the dimensional mart. Run each with the same `docker compose run --rm -T runner python` prefix.
+
 ## Dimensional mart verification, 18 November 2026
 
 After adding the mart tables and seven-day fixture, fresh Docker volumes produced **100** raw rows and **100** fact rows. The mart check compared fact attributes with raw events, learner first-seen dates, daily event totals, and the mart watermark. The first run passed all **9** then-existing unit tests. A replay built **0** new facts.
